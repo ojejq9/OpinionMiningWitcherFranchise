@@ -1,0 +1,2167 @@
+---
+title: "Opinion Mining: The Witcher Products"
+date: "`r Sys.Date()`"
+author: "Krzysztof Świrydczuk, Wiktoria Kopciał"
+output:
+  rmdformats::robobook:
+    highlight: kate
+---
+
+## Research Problem
+
+The research problem taken under consideration in this project is the differences in problem occurring across multiple products which have the same or similar topic. In this project 4 products will be considered which are about or inspired by "The Witcher" book series by Andrzej Sapkowski. The differences in opinions and main problems indicated on various platforms (goodreads.com, amazon.com, steam and metacritic.com) will be analysed. The main goal is to find similarities and differences between those opinions and indicated problems.
+
+## Research Plan
+
+1.  Creating the Corpus
+    a.  Collecting opinions from various platforms on chosen topics.
+    b.  Loading data and Preprocessing of the data
+2.  Text analysis
+    a.  Document Term Analysis
+    b.  Ziph's Law
+    c.  WordClouds
+3.  Topic Modelling
+4.  Sentiment Analysis
+5.  Statistical Analysis
+    a.  of Topical Structure
+    b.  of Sentiment Stricture
+
+```{r setup, include=FALSE}
+## Global options
+knitr::opts_chunk$set(cache = TRUE)
+
+## Libraries
+
+#install.packages("tm")
+#install.packages("SnowballC")
+#install.packages("ggplot2")
+#install.packages("wordcloud")
+#install.packages("stringr")
+#install.packages("dplyr")
+#install.packages("quandeta")
+#install.packages('kableExtra')
+#install.packages("topicmodels")
+#install.packages("C:/Users/kopci/Downloads/ldatuning_1.0.2.tar.gz", repos=NULL, type='source')
+#install.packages("plyr")
+#install.packages ("stringr")
+#install.packages("syuzhet", dependencies=TRUE, repos='http://cran.rstudio.com/')
+
+library("tm")
+library("SnowballC")
+library("ggplot2")
+library("wordcloud")
+library("stringr")
+library("dplyr")
+library("quanteda")
+library("wordcloud")
+library('kableExtra')
+library("topicmodels")
+library(ldatuning)
+library("plyr")
+library("stringr")
+library("syuzhet")
+
+```
+
+## Data Description
+
+Our data includes reviews/opinions about products of 'The Witcher' such as books/e-books, audiobooks, movie series and game. Each product type and data will be presented in more details below.
+
+## Books/e-Books "The Witcher: The Last Wish"
+
+This corpus consists of reviews of books and e-books in various editions. Reviews included in the dataset are mostly connected with title "The Last Wish" but also collections of 2 other books along this one: "Sword of destiny" and "Blood of Elves". The data was found on amazon.com and goodreads.com.
+
+The dataset includes columns: - Rating: with scale up to 5 where 5 is "the best"; - Date: as review publishing date; - Comment: The review text; - Country: country from where the review was written; - Source: Where the review was found; - Type: Type of the product; - Title: Title of the product / its name (for orientation purposes and product version identification)
+
+### Data Loading
+
+```{r}
+# 1. Read data
+book <- read.csv("Product1book.csv", #read your file selected for analysis
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+
+kable(book[1:5,], caption = "Book data Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+During this project the focus will be on the comments itself.
+
+```{r}
+# 2. Transform to matrix and extract "comment" column
+book = as.data.frame.matrix(book)
+book <- data.frame(review=book[,3])
+kable(book[1:5,], caption = "Book Comments") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+### Preprocessing
+
+Preprocessing of the data includes: - creating the corpus - removing special symbols, numbers, punctuation marks; - transforming to lowercase; - removing 'stop words'; - removing whitespaces; - stemming.
+
+```{r}
+# 3. Create corpus
+docs_book <-VCorpus(x = VectorSource(book$review),
+readerControl = list(reader=readPlain,
+language="en"))
+dataframe<-data.frame(text=unlist(sapply(docs_book, `[`, "content")), stringsAsFactors=F)
+docs_book
+```
+
+Corpus contains 509 comments.
+
+Let's see how preprocessing works on the example of the first comment:
+
+```{r}
+# 4. Remove special symbols, punctuation marks and numbers
+book$review = str_replace_all(book$review, "/"," ")
+book$review = str_replace_all(book$review, "&#x27;|&quot;|&#x2F;", "'")
+book$review = str_replace_all(book$review, "<a(.*?)>", " ")
+book$review = str_replace_all(book$review, "&gt;|&lt;|&amp;", " ")
+book$review = str_replace_all(book$review, "&#[:digit:]+;", " ")
+book$review = str_remove_all(book$review, "<[^>]*>")
+docs_book <- tm_map(docs_book,removePunctuation)
+docs_book <- tm_map(docs_book, removeNumbers)
+for (j in seq(docs_book)) {
+docs_book[[j]] <- gsub("/", "", docs_book[[j]])
+docs_book[[j]] <- gsub("@", "", docs_book[[j]])
+docs_book[[j]] <- gsub("–", "", docs_book[[j]])
+docs_book[[j]] <- gsub("’", "", docs_book[[j]])
+docs_book[[j]] <- gsub("“", "", docs_book[[j]])
+docs_book[[j]] <- gsub("…", "", docs_book[[j]])
+docs_book[[j]] <- gsub("‘", "", docs_book[[j]])
+docs_book[[j]] <- gsub(")", "", docs_book[[j]])
+docs_book[[j]] <- gsub("”", "", docs_book[[j]])
+}
+writeLines(as.character(docs_book[[1]]))
+
+# 5. Transform to lowercase
+docs_book <- tm_map(docs_book, tolower)
+writeLines(as.character(docs_book[[1]]))
+
+# 6. Remove "stop words"
+docs_book <- tm_map(docs_book, removeWords, stopwords("English"))
+writeLines(as.character(docs_book[[1]]))
+
+StW<-read.table("StopWords.txt")
+StWW<-as.character(StW$V1)
+docs_book <- tm_map(docs_book, removeWords, StWW)
+writeLines(as.character(docs_book[[1]]))
+
+# 7. Remove whitespaces
+docs_book <- tm_map(docs_book, stripWhitespace)
+writeLines(as.character(docs_book[[1]]))
+
+# 8. Stemming
+for (j in seq(docs_book)) {
+docs_book[[j]]<-stemDocument(docs_book[[j]], language = "english")
+}
+docs_book <- tm_map(docs_book, PlainTextDocument)
+writeLines(as.character(docs_book[[1]]))
+```
+
+## Audiobook "The Witcher: The Last Wish"
+
+This corpus consists of reviews of audiobook which were found on audiable.com website. The reviews are considering one version of audiobook product.
+
+The dataset includes columns: - Rating: with scale up to 5 where 5 is "the best"; - Date: as review publishing date; - Comment: The review text; - Name: The nick of the website user; - Story.Rating: Rating of the story in scale up to 5 where 5 is "the best"; - Performance.Rating: Rating of the lecktor performance in scale up to 5 where 5 is "the best";
+
+### Data Loading
+
+```{r}
+# 1. Read data
+audio <- read.csv("Product2audiobook.csv", #read your file selected for analysis
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(audio[1:5,], caption = "Audiobook data Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+During this project the focus will be on the comments itself.
+
+```{r}
+# 2. Transform to matrix and extract "comment" column
+audio = as.data.frame.matrix(audio)
+audio <- data.frame(review=audio[,3])
+kable(audio[1:5,], caption = "Audiobook Comments Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+### Preprocessing
+
+Preprocessing of the data includes: - creating the corpus - removing special symbols, numbers, punctuation marks; - transforming to lowercase; - removing 'stop words'; - removing whitespaces; - stemming.
+
+```{r}
+# 3. Create corpus
+docs_audio <-VCorpus(x = VectorSource(audio$review),
+readerControl = list(reader=readPlain,
+language="en"))
+dataframe<-data.frame(text=unlist(sapply(docs_audio, `[`, "content")), stringsAsFactors=F)
+docs_audio
+```
+
+Corpus contains 625 comments.
+
+Let's see how preprocessing works on the example of the first comment:
+
+```{r}
+# 4. Remove special symbols, punctuation marks and numbers
+audio$review = str_replace_all(audio$review, "/"," ")
+audio$review = str_replace_all(audio$review, "&#x27;|&quot;|&#x2F;", "'")
+audio$review = str_replace_all(audio$review, "<a(.*?)>", " ")
+audio$review = str_replace_all(audio$review, "&gt;|&lt;|&amp;", " ")
+audio$review = str_replace_all(audio$review, "&#[:digit:]+;", " ")
+audio$review = str_remove_all(audio$review, "<[^>]*>")
+docs_audio <- tm_map(docs_audio,removePunctuation)
+docs_audio <- tm_map(docs_audio, removeNumbers)
+for (j in seq(docs_audio)) {
+docs_audio[[j]] <- gsub("/", "", docs_audio[[j]])
+docs_audio[[j]] <- gsub("@", "", docs_audio[[j]])
+docs_audio[[j]] <- gsub("–", "", docs_audio[[j]])
+docs_audio[[j]] <- gsub("’", "", docs_audio[[j]])
+docs_audio[[j]] <- gsub("“", "", docs_audio[[j]])
+docs_audio[[j]] <- gsub("…", "", docs_audio[[j]])
+docs_audio[[j]] <- gsub("‘", "", docs_audio[[j]])
+docs_audio[[j]] <- gsub(")", "", docs_audio[[j]])
+docs_audio[[j]] <- gsub("”", "", docs_audio[[j]])
+}
+writeLines(as.character(docs_audio[[1]]))
+
+# 5. Transform to lowercase
+docs_audio <- tm_map(docs_audio, tolower)
+writeLines(as.character(docs_audio[[1]]))
+
+# 6. Remove "stop words"
+docs_audio <- tm_map(docs_audio, removeWords, stopwords("English"))
+writeLines(as.character(docs_audio[[1]]))
+
+StW<-read.table("StopWords.txt")
+StWW<-as.character(StW$V1)
+docs_audio <- tm_map(docs_audio, removeWords, StWW)
+writeLines(as.character(docs_audio[[1]]))
+
+# 7. Remove whitespaces
+docs_audio <- tm_map(docs_audio, stripWhitespace)
+writeLines(as.character(docs_audio[[1]]))
+
+# 8. Stemming
+for (j in seq(docs_audio)) {
+docs_audio[[j]]<-stemDocument(docs_audio[[j]], language = "english")
+}
+docs_audio <- tm_map(docs_audio, PlainTextDocument)
+writeLines(as.character(docs_audio[[1]]))
+```
+
+## Movie Series "The Witcher"
+
+This corpus consists of reviews of Netflix production movie series. Source of the data is Metacritic.com and the reviews of the website users. Reviews are concering all seasons of the series.
+
+The dataset includes columns: - Rating: with scale up to 5 where 5 is "the best"; - Date: as review publishing date; - Name: The nick of the website user; - Comment: The review text;
+
+### Data Loading
+
+```{r}
+# 1. Read data
+series <- read.csv("Product3series.csv", #read your file selected for analysis
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(series[1:5,], caption = "Movie series data Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+During this project the focus will be on the comments itself.
+
+```{r}
+# 2. Transform to matrix and extract "comment" column
+series = as.data.frame.matrix(series)
+series <- data.frame(review=series[,4])
+kable(series[1:5,], caption = "Movie series Comments Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+### Preprocessing
+
+Preprocessing of the data includes: - creating the corpus - removing special symbols, numbers, punctuation marks; - transforming to lowercase; - removing 'stop words'; - removing whitespaces; - stemming.
+
+```{r}
+# 3. Create corpus
+docs_series <-VCorpus(x = VectorSource(series$review),
+readerControl = list(reader=readPlain,
+language="en"))
+dataframe<-data.frame(text=unlist(sapply(docs_series, `[`, "content")), stringsAsFactors=F)
+docs_series
+```
+
+Corpus contains 576 comments.
+
+Let's see how preprocessing works on the example of the first comment:
+
+```{r}
+# 4. Remove special symbols, punctuation marks and numbers
+series$review = str_replace_all(series$review, "/"," ")
+series$review = str_replace_all(series$review, "&#x27;|&quot;|&#x2F;", "'")
+series$review = str_replace_all(series$review, "<a(.*?)>", " ")
+series$review = str_replace_all(series$review, "&gt;|&lt;|&amp;", " ")
+series$review = str_replace_all(series$review, "&#[:digit:]+;", " ")
+series$review = str_remove_all(series$review, "<[^>]*>")
+docs_series <- tm_map(docs_series,removePunctuation)
+docs_series <- tm_map(docs_series, removeNumbers)
+for (j in seq(docs_series)) {
+docs_series[[j]] <- gsub("/", "", docs_series[[j]])
+docs_series[[j]] <- gsub("@", "", docs_series[[j]])
+docs_series[[j]] <- gsub("–", "", docs_series[[j]])
+docs_series[[j]] <- gsub("’", "", docs_series[[j]])
+docs_series[[j]] <- gsub("“", "", docs_series[[j]])
+docs_series[[j]] <- gsub("…", "", docs_series[[j]])
+docs_series[[j]] <- gsub("‘", "", docs_series[[j]])
+docs_series[[j]] <- gsub(")", "", docs_series[[j]])
+docs_series[[j]] <- gsub("”", "", docs_series[[j]])
+}
+writeLines(as.character(docs_series[[1]]))
+
+# 5. Transform to lowercase
+docs_series <- tm_map(docs_series, tolower)
+writeLines(as.character(docs_series[[1]]))
+
+# 6. Remove "stop words"
+docs_series <- tm_map(docs_series, removeWords, stopwords("English"))
+writeLines(as.character(docs_series[[1]]))
+
+StW<-read.table("StopWords.txt")
+StWW<-as.character(StW$V1)
+docs_series <- tm_map(docs_series, removeWords, StWW)
+writeLines(as.character(docs_series[[1]]))
+
+# 7. Remove whitespaces
+docs_series <- tm_map(docs_series, stripWhitespace)
+writeLines(as.character(docs_series[[1]]))
+
+# 8. Stemming
+for (j in seq(docs_series)) {
+docs_series[[j]]<-stemDocument(docs_series[[j]], language = "english")
+}
+docs_series <- tm_map(docs_series, PlainTextDocument)
+writeLines(as.character(docs_series[[1]]))
+```
+
+## Game "Witcher 3"
+
+This corpus consists of reviews of Witcher 3 game. The reviews were found on stream.com website.
+
+The dataset includes columns: - Rating: Either positive review, signified as 1, or negative review, signified as 0; - Date: as review publishing date; - Comment: The review text;
+
+### Data Loading
+
+```{r}
+# 1. Read data
+game <- read.csv("Product4game.csv", #read your file selected for analysis
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(game[1:5,], caption = "Game data Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+During this project the focus will be on the comments itself.
+
+```{r}
+# 2. Transform to matrix and extract "comment" column
+game = as.data.frame.matrix(game)
+game <- data.frame(review=game[,4])
+kable(game[1:5,], caption = "Game data Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+### Preprocessing
+
+Preprocessing of the data includes: - creating the corpus - removing special symbols, numbers, punctuation marks; - transforming to lowercase; - removing 'stop words'; - removing whitespaces; - stemming.
+
+```{r}
+# 3. Create corpus
+docs_game <-VCorpus(x = VectorSource(game$review),
+readerControl = list(reader=readPlain,
+language="en"))
+dataframe<-data.frame(text=unlist(sapply(docs_game, `[`, "content")), stringsAsFactors=F)
+docs_game
+```
+
+Corpus contains 555 comments.
+
+Let's see how preprocessing works on the example of the first comment:
+
+```{r}
+# 4. Remove special symbols, punctuation marks and numbers
+game$review = str_replace_all(game$review, "/"," ")
+game$review = str_replace_all(game$review, "&#x27;|&quot;|&#x2F;", "'")
+game$review = str_replace_all(game$review, "<a(.*?)>", " ")
+game$review = str_replace_all(game$review, "&gt;|&lt;|&amp;", " ")
+game$review = str_replace_all(game$review, "&#[:digit:]+;", " ")
+game$review = str_remove_all(game$review, "<[^>]*>")
+docs_game <- tm_map(docs_game,removePunctuation)
+docs_game <- tm_map(docs_game, removeNumbers)
+for (j in seq(docs_game)) {
+docs_game[[j]] <- gsub("/", "", docs_game[[j]])
+docs_game[[j]] <- gsub("@", "", docs_game[[j]])
+docs_game[[j]] <- gsub("–", "", docs_game[[j]])
+docs_game[[j]] <- gsub("’", "", docs_game[[j]])
+docs_game[[j]] <- gsub("“", "", docs_game[[j]])
+docs_game[[j]] <- gsub("…", "", docs_game[[j]])
+docs_game[[j]] <- gsub("‘", "", docs_game[[j]])
+docs_game[[j]] <- gsub(")", "", docs_game[[j]])
+docs_game[[j]] <- gsub("”", "", docs_game[[j]])
+}
+writeLines(as.character(docs_game[[1]]))
+
+# 5. Transform to lowercase
+docs_game <- tm_map(docs_game, tolower)
+writeLines(as.character(docs_game[[1]]))
+
+# 6. Remove "stop words"
+docs_game <- tm_map(docs_game, removeWords, stopwords("English"))
+writeLines(as.character(docs_game[[1]]))
+
+StW<-read.table("StopWords.txt")
+StWW<-as.character(StW$V1)
+docs_game <- tm_map(docs_game, removeWords, StWW)
+writeLines(as.character(docs_game[[1]]))
+
+# 7. Remove whitespaces
+docs_game <- tm_map(docs_game, stripWhitespace)
+writeLines(as.character(docs_game[[1]]))
+
+# 8. Stemming
+for (j in seq(docs_game)) {
+docs_game[[j]]<-stemDocument(docs_game[[j]], language = "english")
+}
+docs_game <- tm_map(docs_game, PlainTextDocument)
+writeLines(as.character(docs_game[[1]]))
+```
+
+## Creating one corpus for all comments
+
+```{r}
+all_text <- c(
+  series$review,
+  book$review,
+  game$review,
+  audio$review
+)
+
+all_source <- c(
+  rep("series", length(series$review)),
+  rep("book", length(book$review)),
+  rep("game", length(game$review)),
+  rep("audiobook", length(audio$review))
+)
+```
+
+```{r}
+docs_all <- VCorpus(VectorSource(all_text),
+                    readerControl = list(reader = readPlain, language = "en"))
+```
+
+```{r}
+# Combined corpus: docs_all
+docs_all <- c(docs_game, docs_book, docs_audio, docs_series)
+
+# 1. Remove punctuation and numbers
+docs_all <- tm_map(docs_all, removePunctuation)
+docs_all <- tm_map(docs_all, removeNumbers)
+
+# 2. Lowercase
+docs_all <- tm_map(docs_all, content_transformer(tolower))
+
+# 3. Remove standard stopwords
+docs_all <- tm_map(docs_all, removeWords, stopwords("english"))
+
+# 4. Remove custom stopwords if needed
+StW <- read.table("StopWords.txt", stringsAsFactors = FALSE)
+docs_all <- tm_map(docs_all, removeWords, StW$V1)
+
+# 5. Strip whitespace
+docs_all <- tm_map(docs_all, stripWhitespace)
+
+# 6. Stemming
+docs_all <- tm_map(docs_all, stemDocument)
+
+# 7. Convert to PlainTextDocument
+docs_all <- tm_map(docs_all, PlainTextDocument)
+writeLines(as.character(docs_game[[1]]))
+```
+
+## Text analytics
+
+## Document term matrix
+
+```{r}
+dtm_all <- DocumentTermMatrix(docs_all)
+dtm_all
+```
+
+```{r}
+dtm_audio <- DocumentTermMatrix(docs_audio)
+print("Audiobook DTM")
+print(dtm_audio)
+
+dtm_book <- DocumentTermMatrix(docs_book)
+print("Book DTM")
+print(dtm_book)
+
+dtm_game <- DocumentTermMatrix(docs_game)
+print("Game DTM")
+print(dtm_game)
+
+dtm_series <- DocumentTermMatrix(docs_series)
+print("Movie Series DTM")
+print(dtm_series)
+```
+
+There is a high sparcity of the entries for all products' DTMs therefore removing such terms is a neccessary step.
+
+```{r}
+dtmr_audio <-removeSparseTerms(DocumentTermMatrix(docs_audio, control=list(wordLengths=c(3, 15),bounds = list(global = c(10,Inf)))),0.95)
+dtmr_book <-removeSparseTerms(DocumentTermMatrix(docs_book, control=list(wordLengths=c(3, 15),bounds = list(global = c(10,Inf)))),0.95)
+dtmr_game <-removeSparseTerms(DocumentTermMatrix(docs_game, control=list(wordLengths=c(3, 15),bounds = list(global = c(10,Inf)))),0.98)
+dtmr_series <-removeSparseTerms(DocumentTermMatrix(docs_series, control=list(wordLengths=c(3, 15),bounds = list(global = c(10,Inf)))),0.93)
+dtmr_all <-removeSparseTerms(DocumentTermMatrix(docs_all, control=list(wordLengths=c(3, 15),bounds = list(global = c(10,Inf)))),0.98)
+```
+
+```{r}
+print("Audiobook DTM after removing sparce terms")
+print(dtmr_audio)
+
+print("Book DTM after removing sparce terms")
+print(dtmr_book)
+
+print("Game DTM after removing sparce terms")
+print(dtmr_game)
+
+print("Movie Series DTM after removing sparce terms")
+print(dtmr_series)
+```
+
+Now each DTM has lower sparsity and maximal term length. Number of terms in each DTM has also significantly decreased.
+
+### Zipf's law check
+
+```{r}
+# Frequencies calculation
+freqr_audio <- colSums(as.matrix(dtmr_audio))
+freq_audio <- sort(freqr_audio, decreasing=TRUE)
+
+freqr_book <- colSums(as.matrix(dtmr_book))
+freq_book <- sort(freqr_book, decreasing=TRUE)
+
+freqr_game <- colSums(as.matrix(dtmr_game))
+freq_game <- sort(freqr_game, decreasing=TRUE)
+
+freqr_series <- colSums(as.matrix(dtmr_series))
+freq_series <- sort(freqr_series, decreasing=TRUE)
+
+freqr_all <- colSums(as.matrix(dtmr_all))
+freq_all <- sort(freqr_all, decreasing=TRUE)
+
+```
+
+Diagram with Zipf's law
+
+Audiobook
+
+```{r}
+mk<-min(head(freq_audio, 20)) #minimal frequency
+wf=data.frame(word=names(freq_audio),freq=freq_audio)
+p <- ggplot(subset(wf, freq>mk), aes(x = reorder(word, -freq), y = freq))
+p <- p + geom_bar(stat="identity")
+p <- p + theme(axis.text.x=element_text(angle=45, hjust=1))
+p
+```
+
+The most frequent words are successfully indicating the type of the product especially given such terms as "narrat" (from narration) and "listen". Other words focus on the story and characters topics as well as opinion expression ("love", "good", etc.). Terms like "show", "seri" and "read" could indicate that some of the reviews refer to the other products such as movie series and paper books.
+
+Book
+
+```{r}
+mk<-min(head(freq_book, 20)) #minimal frequency
+wf=data.frame(word=names(freq_book),freq=freq_book)
+p <- ggplot(subset(wf, freq>mk), aes(x = reorder(word, -freq), y = freq))
+p <- p + geom_bar(stat="identity")
+p <- p + theme(axis.text.x=element_text(angle=45, hjust=1))
+p
+```
+
+This set of terms is quite similar to those presented based on audiobook DTM. There are terms refering to the story, characters, opinion expression and other products like "game".
+
+Video game
+
+```{r}
+mk<-min(head(freq_game, 20)) #minimal frequency
+wf=data.frame(word=names(freq_game),freq=freq_game)
+p <- ggplot(subset(wf, freq>mk), aes(x = reorder(word, -freq), y = freq))
+p <- p + geom_bar(stat="identity")
+p <- p + theme(axis.text.x=element_text(angle=45, hjust=1))
+p
+```
+
+This diagram shows that most frequent words aew more about the game itself, the world presented and gameplay. There are no frequent words indicating references to the other products as previously shown.
+
+Netflix series
+
+```{r}
+mk<-min(head(freq_series, 20)) #minimal frequency
+wf=data.frame(word=names(freq_series),freq=freq_series)
+p <- ggplot(subset(wf, freq>mk), aes(x = reorder(word, -freq), y = freq))
+p <- p + geom_bar(stat="identity")
+p <- p + theme(axis.text.x=element_text(angle=45, hjust=1))
+p
+```
+
+The diagram showing frequencies of terms in movie series corpus is focusing on the product and indicating references to the game and book in the reviews.
+
+Combined comments
+
+```{r}
+mk<-min(head(freq_all, 20)) #minimal frequency
+wf=data.frame(word=names(freq_all),freq=freq_all)
+p <- ggplot(subset(wf, freq>mk), aes(x = reorder(word, -freq), y = freq))
+p <- p + geom_bar(stat="identity")
+p <- p + theme(axis.text.x=element_text(angle=45, hjust=1))
+p
+```
+
+The frequencies of the terms in corpus for all products is showing great focus on the story and characters in the reviews.
+
+### Wordclouds
+
+```{r}
+set.seed(67)
+```
+
+Audiobook
+
+```{r}
+wordcloud(names(freq_audio), freq_audio, max.words=200)
+```
+
+Book
+
+```{r}
+wordcloud(names(freq_book), freq_book, max.words=70)
+```
+
+Video game
+
+```{r}
+wordcloud(names(freq_game), freq_game, max.words=50)
+```
+
+Netflix series
+
+```{r}
+wordcloud(names(freq_series), freq_series, max.words=50)
+```
+
+Combined comments
+
+```{r}
+wordcloud(names(freq_all), freq_all, max.words=200)
+```
+
+From the frequency graph and wordclouds we can see that across the mediums the most common word is "Book", with words like "story" and "world" showing up, which points us to the common topic of the Sapkowski's story. We can see many cross-references among the comments pointing us to the other media, which shows the audience's interest in all of the products, rather than just the one version.
+
+We can see topic specific words in individual topics:
+
+Audiobook
+
+-   mentions of the person reading the book
+
+Video game
+
+-   Talk about the graphics and user experience connected directly to the medium of the video games
+
+-   The game of gwent, an important part of the worldbuilding, even though prominent in all of the mediums only here proves to be frequently used
+
+Netflix series
+
+-   The name of Henry Cavill, the actor playing the main role in the series
+
+## Topic Modelling
+
+### Book
+
+```{r}
+dtmr_book <- as.matrix(dtmr_book)
+n<-nrow(book)
+dtmr_book<-dtmr_book[,-1]
+rownames(dtmr_book)<-seq(1,n)
+
+kable(dtmr_book, caption = "Book DTM Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+```{r}
+# Check if there are any comments with no terms after removing sparse terms
+raw.sum=apply(dtmr_book,1,FUN=sum) #sum by raw for each raw of the matrix
+#number of rows with a zero's sum
+mmm<-nrow(dtmr_book[raw.sum==0,])
+# if mmm=0, only create new matrix dtm2 and NN (number of rows in DTM)
+# if mmm>0, delete the rows with zero's sum from dtm
+if (mmm==0) {
+dtmr_book2<-dtmr_book
+NN<-nrow(dtmr_book)
+} else {
+dtmr_book2<-dtmr_book[raw.sum!=0,]
+NN<-nrow(dtmr_book2)
+}
+#number of comments before deleting
+n
+#number of comments after deleting
+NN
+```
+
+There were 12 comments with 0 terms that were removed. Now book dataset has 496 reviews.
+
+LDA modelling
+
+```{r}
+#__________LDA Topic Modelling______________________
+# _____________LDA Setting__________________________
+burnin <- 4000 # @burnin: number of omitted Gibbs iterations at beginning
+iter <- 2000
+thin <- 500 # @thin : number of omitted in-between @iter Gibbs iterations
+seed <-list(2003,5,63,100001,765) # @ seed needs to have the length nstart
+nstart <- 5 # @nstart indicates the number of repeated runs with random initialization
+best <- TRUE # If best=TRUE only the best model over all runs with respect to the log-likelihood is returned
+
+# Checking optimal number of topics
+  tunes <- FindTopicsNumber(
+    dtm = dtmr_book2,
+    topics = c(2:20),
+    metrics = c("Griffiths2004", "CaoJuan2009", "Arun2010"),
+    method = "Gibbs",
+    control = list(seed = 12345),
+    mc.cores = 4L,
+    verbose = TRUE
+  )
+
+FindTopicsNumber_plot(tunes)
+```
+
+The optimal and reasonable number of topics, chosen based on graph and intuition, would be 6.
+
+```{r}
+k <- 6
+ldaOut <-LDA(dtmr_book2, k, method="Gibbs", control=list(nstart=nstart, seed = seed, best=best, burnin = burnin, iter = iter, thin=thin))
+```
+
+List of terms in each Topic
+
+```{r}
+ldaOut.terms <- as.matrix(terms(ldaOut,15))
+#write.csv(ldaOut.terms,file=paste("Book_TopicsToTerms.csv"))
+book_topics <- read.csv("Book_TopicsToTerms.csv",
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(book_topics, caption = "List of Terms in Topics") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+Topic titles
+
+|       |                                   |
+|-------|-----------------------------------|
+| Topic | Title                             |
+| 1     | Book edition and physical quality |
+| 2     | Emotions                          |
+| 3     | World-building and lore           |
+| 4     | Story adaptations                 |
+| 5     | Used book quality                 |
+| 6     | Author                            |
+
+```{r}
+Book_topics_titles <- data.frame(
+  Topic_nr = c(1,2,3,4,5, 6),
+  Title = c("Book edition and physical quality", "Emotions", "World-building and lore", "Story adaptations", "Used book quality", "Author")
+)
+```
+
+Topic Proportion over Corpus
+
+```{r}
+topicProbabilities <- as.data.frame(ldaOut@gamma)
+col.sum=apply(topicProbabilities,2,FUN=sum) # 1 - rows sum, 2- columns sum
+col.sum<-as.matrix(col.sum)
+sum.TP=col.sum/sum(col.sum)
+
+#write.csv(sum.TP,file=paste("Book_TopicProp.csv"))
+book_topic_prop <- read.csv("Book_TopicProp.csv",
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(book_topic_prop, caption = "Topic Proportion") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+Comment Assignment to Topic
+
+```{r}
+ldaOut.topics <- as.matrix(topics(ldaOut))
+gamma <- ldaOut@gamma # documents × topics
+# For each document: probability of its most-likely topic
+MostLikelyTopicProb <- sapply(1:nrow(gamma), function(i) {
+topic <- ldaOut.topics[i]
+gamma[i, topic]
+})
+
+Comment<-seq(1, NN, by=1)
+wf=NULL
+for (i in 1:NN){
+w=data.frame(Comment=Comment[i], Topics=ldaOut.topics[i], document=as.character(docs_book[[i]]), MostLikelyTopicProbability = MostLikelyTopicProb[i])
+wf=rbind(wf,w)
+}
+
+kable(wf, caption = "Comment Assignment to Topic") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+```{r, echo=FALSE}
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/BookTopic1.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/BookTopic2.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/BookTopic3.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/BookTopic4.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/BookTopic5.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/BookTopic6.png")
+```
+
+Building Corpora for each topic
+
+```{r}
+# Loop through all topics
+for (t in 1:k) {
+#___________Building Sub-Corpus of Topic t___________________
+topic_t <- wf[wf[2] == t,]
+# number of comments with Topic t
+kk_t <- nrow(topic_t)
+# number of All comments in Corpus
+kk <- nrow(dtmr_book2)
+list_t <- c()
+i = 1
+while(i <= kk) {
+if (wf[i,2] == t) {
+list_t <- c(list_t, i)}
+i = i + 1
+}
+wf_t = NULL
+for (i in 1:kk) {
+for (j in 1:kk_t) {
+if (i == list_t[j]){
+c <- data.frame(
+comments = as.character(wf[list_t[j], 1]),
+document = as.character(docs_book[[i]]),
+MostLikelyTopicProbability = MostLikelyTopicProb[list_t[j]]
+)
+wf_t = rbind(wf_t, c)
+}
+}
+}
+#___________Corpus Creating_________________________________________
+Topic_docs <- Corpus(VectorSource(as.character(wf_t$document)))
+mycorpus_dataframe <- data.frame(
+comments = wf_t$comments,
+text = wf_t$document,
+MostLikelyTopicProbability = wf_t$MostLikelyTopicProbability,
+stringsAsFactors = FALSE
+)
+# Save File with documents for Topic t
+#write.csv(mycorpus_dataframe, paste0("Book_Topic_", t, "_docs.csv"), row.names = FALSE)
+# Document-term matrix
+dtm_topic <- DocumentTermMatrix(Topic_docs)
+freqr <- colSums(as.matrix(dtm_topic))
+freq <- sort(freqr, decreasing = TRUE)
+wf2 <- data.frame(word = names(freq), freq = freq)
+# wordcloud
+set.seed(142)
+#dark2 <- brewer.pal(6, "Dark2")
+#png(paste0("book_wordcloud_topic_", t, ".png"), width=1200, height=1200)
+#wordcloud(names(freq), freq, max.words=100, rot.per=0.2, colors=dark2)
+#dev.off()
+}
+```
+
+### Audiobook
+
+```{r}
+dtmr_audio <- as.matrix(dtmr_audio)
+n<-nrow(audio)
+dtmr_audio<-dtmr_audio[,-1]
+rownames(dtmr_audio)<-seq(1,n)
+
+kable(dtmr_audio, caption = "Audiobook DTM Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+```{r}
+# Check if there are any comments with no terms after removing sparse terms
+raw.sum=apply(dtmr_audio,1,FUN=sum) #sum by raw for each raw of the matrix
+#number of rows with a zero's sum
+mmm<-nrow(dtmr_audio[raw.sum==0,])
+# if mmm=0, only create new matrix dtm2 and NN (number of rows in DTM)
+# if mmm>0, delete the rows with zero's sum from dtm
+if (mmm==0) {
+dtmr_audio2<-dtmr_audio
+NN<-nrow(dtmr_audio)
+} else {
+dtmr_audio2<-dtmr_audio[raw.sum!=0,]
+NN<-nrow(dtmr_audio2)
+}
+#number of comments before deleting
+n
+#number of comments after deleting
+NN
+```
+
+There were 3 comments with 0 terms that were removed. Now audio dataset has 622 reviews.
+
+LDA modelling
+
+```{r}
+#__________LDA Topic Modelling______________________
+
+# Checking optimal number of topics
+  tunes <- FindTopicsNumber(
+    dtm = dtmr_audio2,
+    topics = c(2:20),
+    metrics = c("Griffiths2004", "CaoJuan2009", "Arun2010"),
+    method = "Gibbs",
+    control = list(seed = 12345),
+    mc.cores = 4L,
+    verbose = TRUE
+  )
+
+FindTopicsNumber_plot(tunes)
+```
+
+The optimal and reasonable number of topics, chosen based on graph and intuition, would be 5.
+
+```{r}
+k <- 5
+ldaOut <-LDA(dtmr_audio2, k, method="Gibbs", control=list(nstart=nstart, seed = seed, best=best, burnin = burnin, iter = iter, thin=thin))
+```
+
+List of terms in each Topic
+
+```{r}
+ldaOut.terms <- as.matrix(terms(ldaOut,15))
+#write.csv(ldaOut.terms,file=paste("Audio_TopicsToTerms.csv"))
+audio_topics <- read.csv("Audio_TopicsToTerms.csv",
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(audio_topics, caption = "List of Terms in Topics") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+Topic titles
+
+|       |                            |
+|-------|----------------------------|
+| Topic | Title                      |
+| 1     | World-building and lore    |
+| 2     | Audio quality              |
+| 3     | Attitude towards the story |
+| 4     | Story adaptations          |
+| 5     | Narrator and voice actor   |
+
+```{r}
+Audiobook_topics_titles <- data.frame(
+  Topic_nr = c(1,2,3,4,5),
+  Title = c("World-building and lore", "Audio quality", "Attitude towards the story", "Story adaptations", "Narrator and voice actor")
+)
+```
+
+Topic Proportion over Corpus
+
+```{r}
+topicProbabilities <- as.data.frame(ldaOut@gamma)
+col.sum=apply(topicProbabilities,2,FUN=sum) # 1 - rows sum, 2- columns sum
+col.sum<-as.matrix(col.sum)
+sum.TP=col.sum/sum(col.sum)
+
+
+#write.csv(sum.TP,file=paste("Audio_TopicProp.csv"))
+audio_topic_prop <- read.csv("Audio_TopicProp.csv",
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(audio_topic_prop, caption = "Topic Proportion") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+Comment Assignment to Topic
+
+```{r}
+ldaOut.topics <- as.matrix(topics(ldaOut))
+gamma <- ldaOut@gamma # documents × topics
+# For each document: probability of its most-likely topic
+MostLikelyTopicProb <- sapply(1:nrow(gamma), function(i) {
+topic <- ldaOut.topics[i]
+gamma[i, topic]
+})
+
+Comment<-seq(1, NN, by=1)
+wf=NULL
+for (i in 1:NN){
+w=data.frame(Comment=Comment[i], Topics=ldaOut.topics[i], document=as.character(docs_audio[[i]]), MostLikelyTopicProbability = MostLikelyTopicProb[i])
+wf=rbind(wf,w)
+}
+
+kable(wf, caption = "Comment Assignment to Topic") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+```{r, echo=FALSE}
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/AudioTopic1.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/AudioTopic2.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/AudioTopic3.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/AudioTopic4.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/AudioTopic5.png")
+```
+
+Building Corpora for each topic
+
+```{r}
+# Loop through all topics
+for (t in 1:k) {
+#___________Building Sub-Corpus of Topic t___________________
+topic_t <- wf[wf[2] == t,]
+# number of comments with Topic t
+kk_t <- nrow(topic_t)
+# number of All comments in Corpus
+kk <- nrow(dtmr_audio2)
+list_t <- c()
+i = 1
+while(i <= kk) {
+if (wf[i,2] == t) {
+list_t <- c(list_t, i)}
+i = i + 1
+}
+wf_t = NULL
+for (i in 1:kk) {
+for (j in 1:kk_t) {
+if (i == list_t[j]){
+c <- data.frame(
+comments = as.character(wf[list_t[j], 1]),
+document = as.character(docs_audio[[i]]),
+MostLikelyTopicProbability = MostLikelyTopicProb[list_t[j]]
+)
+wf_t = rbind(wf_t, c)
+}
+}
+}
+#___________Corpus Creating_________________________________________
+Topic_docs <- Corpus(VectorSource(as.character(wf_t$document)))
+mycorpus_dataframe <- data.frame(
+comments = wf_t$comments,
+text = wf_t$document,
+MostLikelyTopicProbability = wf_t$MostLikelyTopicProbability,
+stringsAsFactors = FALSE
+)
+# Save File with documents for Topic t
+#write.csv(mycorpus_dataframe, paste0("Audio_Topic_", t, "_docs.csv"), row.names = FALSE)
+# Document-term matrix
+dtm_topic <- DocumentTermMatrix(Topic_docs)
+freqr <- colSums(as.matrix(dtm_topic))
+freq <- sort(freqr, decreasing = TRUE)
+wf2 <- data.frame(word = names(freq), freq = freq)
+# wordcloud
+set.seed(142)
+#dark2 <- brewer.pal(6, "Dark2")
+#png(paste0("audiowordcloud_topic_", t, ".png"), width=1200, height=1200)
+#wordcloud(names(freq), freq, max.words=100, rot.per=0.2, colors=dark2)
+#dev.off()
+}
+```
+
+### Movie Series
+
+```{r}
+dtmr_series <- as.matrix(dtmr_series)
+n<-nrow(series)
+dtmr_series<-dtmr_series[,-1]
+rownames(dtmr_series)<-seq(1,n)
+
+kable(dtmr_series, caption = "Movie Series DTM Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+```{r}
+# Check if there are any comments with no terms after removing sparse terms
+raw.sum=apply(dtmr_series,1,FUN=sum) #sum by raw for each raw of the matrix
+#number of rows with a zero's sum
+mmm<-nrow(dtmr_series[raw.sum==0,])
+# if mmm=0, only create new matrix dtm2 and NN (number of rows in DTM)
+# if mmm>0, delete the rows with zero's sum from dtm
+if (mmm==0) {
+dtmr_series2<-dtmr_series
+NN<-nrow(dtmr_series)
+} else {
+dtmr_series2<-dtmr_series[raw.sum!=0,]
+NN<-nrow(dtmr_series2)
+}
+#number of comments before deleting
+n
+#number of comments after deleting
+NN
+```
+
+There were 23 comments with 0 terms that were removed. Now series dataset has 559 reviews.
+
+LDA modelling
+
+```{r}
+#__________LDA Topic Modelling______________________
+
+# Checking optimal number of topics
+  tunes <- FindTopicsNumber(
+    dtm = dtmr_series2,
+    topics = c(2:20),
+    metrics = c("Griffiths2004", "CaoJuan2009", "Arun2010"),
+    method = "Gibbs",
+    control = list(seed = 12345),
+    mc.cores = 4L,
+    verbose = TRUE
+  )
+
+FindTopicsNumber_plot(tunes)
+```
+
+The optimal and reasonable number of topics, chosen based on graph and intuition, would be 5.
+
+```{r}
+k <- 5
+ldaOut <-LDA(dtmr_series2, k, method="Gibbs", control=list(nstart=nstart, seed = seed, best=best, burnin = burnin, iter = iter, thin=thin))
+```
+
+List of terms in each Topic
+
+```{r}
+ldaOut.terms <- as.matrix(terms(ldaOut,15))
+#write.csv(ldaOut.terms,file=paste("Series_TopicsToTerms.csv"))
+series_topics <- read.csv("Series_TopicsToTerms.csv",
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(series_topics, caption = "List of Terms in Topics") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+Topic titles
+
+|       |                                   |
+|-------|-----------------------------------|
+| Topic | Title                             |
+| 1     | World-building and lore           |
+| 2     | Decay of show with next seasons   |
+| 3     | Attitude towards show/main writer |
+| 4     | Story adaptations                 |
+| 5     | Cast and writers                  |
+
+```{r}
+Movie_topics_titles <- data.frame(
+  Topic_nr = c(1,2,3,4,5),
+  Title = c("World-building and lore", "Decay of show with next seasons", "Attitude towards show/main writer", "Story adaptations", "Cast and writers")
+)
+```
+
+Topic Proportion over Corpus
+
+```{r}
+topicProbabilities <- as.data.frame(ldaOut@gamma)
+col.sum=apply(topicProbabilities,2,FUN=sum) # 1 - rows sum, 2- columns sum
+col.sum<-as.matrix(col.sum)
+sum.TP=col.sum/sum(col.sum)
+
+#write.csv(sum.TP,file=paste("Series_TopicProp.csv"))
+series_topic_prop <- read.csv("Series_TopicProp.csv",
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(series_topic_prop, caption = "Topic Proportion") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+Comment Assignment to Topic
+
+```{r}
+ldaOut.topics <- as.matrix(topics(ldaOut))
+gamma <- ldaOut@gamma # documents × topics
+# For each document: probability of its most-likely topic
+MostLikelyTopicProb <- sapply(1:nrow(gamma), function(i) {
+topic <- ldaOut.topics[i]
+gamma[i, topic]
+})
+
+Comment<-seq(1, NN, by=1)
+wf=NULL
+for (i in 1:NN){
+w=data.frame(Comment=Comment[i], Topics=ldaOut.topics[i], document=as.character(docs_series[[i]]), MostLikelyTopicProbability = MostLikelyTopicProb[i])
+wf=rbind(wf,w)
+}
+
+kable(wf, caption = "Comment Assignment to Topic") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+```{r, echo=FALSE}
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/SeriesTopic1.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/SeriesTopic2.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/SeriesTopic3.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/SeriesTopic4.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/SeriesTopic5.png")
+```
+
+Building Corpora for each topic
+
+```{r}
+# Loop through all topics
+for (t in 1:k) {
+#___________Building Sub-Corpus of Topic t___________________
+topic_t <- wf[wf[2] == t,]
+# number of comments with Topic t
+kk_t <- nrow(topic_t)
+# number of All comments in Corpus
+kk <- nrow(dtmr_series2)
+list_t <- c()
+i = 1
+while(i <= kk) {
+if (wf[i,2] == t) {
+list_t <- c(list_t, i)}
+i = i + 1
+}
+wf_t = NULL
+for (i in 1:kk) {
+for (j in 1:kk_t) {
+if (i == list_t[j]){
+c <- data.frame(
+comments = as.character(wf[list_t[j], 1]),
+document = as.character(docs_series[[i]]),
+MostLikelyTopicProbability = MostLikelyTopicProb[list_t[j]]
+)
+wf_t = rbind(wf_t, c)
+}
+}
+}
+#___________Corpus Creating_________________________________________
+Topic_docs <- Corpus(VectorSource(as.character(wf_t$document)))
+mycorpus_dataframe <- data.frame(
+comments = wf_t$comments,
+text = wf_t$document,
+MostLikelyTopicProbability = wf_t$MostLikelyTopicProbability,
+stringsAsFactors = FALSE
+)
+# Save File with documents for Topic t
+#write.csv(mycorpus_dataframe, paste0("Series_Topic_", t, "_docs.csv"), row.names = FALSE)
+# Document-term matrix
+dtm_topic <- DocumentTermMatrix(Topic_docs)
+freqr <- colSums(as.matrix(dtm_topic))
+freq <- sort(freqr, decreasing = TRUE)
+wf2 <- data.frame(word = names(freq), freq = freq)
+# wordcloud
+set.seed(142)
+#dark2 <- brewer.pal(6, "Dark2")
+#png(paste0("serieswordcloud_topic_", t, ".png"), width=1200, height=1200)
+#wordcloud(names(freq), freq, max.words=100, rot.per=0.2, colors=dark2)
+#dev.off()
+}
+```
+
+### Game
+
+```{r}
+dtmr_game <- as.matrix(dtmr_game)
+n<-nrow(game)
+dtmr_game<-dtmr_game[,-1]
+rownames(dtmr_game)<-seq(1,n)
+
+kable(dtmr_game, caption = "Movie game DTM Preview") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+```{r}
+# Check if there are any comments with no terms after removing sparse terms
+raw.sum=apply(dtmr_game,1,FUN=sum) #sum by raw for each raw of the matrix
+#number of rows with a zero's sum
+mmm<-nrow(dtmr_game[raw.sum==0,])
+# if mmm=0, only create new matrix dtm2 and NN (number of rows in DTM)
+# if mmm>0, delete the rows with zero's sum from dtm
+if (mmm==0) {
+dtmr_game2<-dtmr_game
+NN<-nrow(dtmr_game)
+} else {
+dtmr_game2<-dtmr_game[raw.sum!=0,]
+NN<-nrow(dtmr_game2)
+}
+#number of comments before deleting
+n
+#number of comments after deleting
+NN
+```
+
+There were 85 comments with 0 terms that were removed. Now game dataset has 470 reviews.
+
+LDA modelling
+
+```{r}
+#__________LDA Topic Modelling______________________
+
+# Checking optimal number of topics
+  tunes <- FindTopicsNumber(
+    dtm = dtmr_game2,
+    topics = c(2:20),
+    metrics = c("Griffiths2004", "CaoJuan2009", "Arun2010"),
+    method = "Gibbs",
+    control = list(seed = 12345),
+    mc.cores = 4L,
+    verbose = TRUE
+  )
+
+FindTopicsNumber_plot(tunes)
+```
+
+The optimal and reasonable number of topics, chosen based on graph and intuition, would be 5.
+
+```{r}
+k <- 5
+ldaOut <-LDA(dtmr_game2, k, method="Gibbs", control=list(nstart=nstart, seed = seed, best=best, burnin = burnin, iter = iter, thin=thin))
+```
+
+List of terms in each Topic
+
+```{r}
+ldaOut.terms <- as.matrix(terms(ldaOut,15))
+#write.csv(ldaOut.terms,file=paste("Game_TopicsToTerms.csv"))
+game_topics <- read.csv("Game_TopicsToTerms.csv",
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(game_topics, caption = "List of Terms in Topics") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+Topic titles
+
+|       |                                            |
+|-------|--------------------------------------------|
+| Topic | Title                                      |
+| 1     | Gameplay experience                        |
+| 2     | Game of the year/best game recommendations |
+| 3     | World-building and lore, immersion         |
+| 4     | Recommendations/ combat system             |
+| 5     | Computer requirements                      |
+
+```{r}
+Game_topics_titles <- data.frame(
+  Topic_nr = c(1,2,3,4,5),
+  Title = c("Gameplay experience", "Game of the year/best game recommendations", "World-building and lore, immersion", "Recommendations/ combat system", "Computer requirements")
+)
+```
+
+Topic Proportion over Corpus
+
+```{r}
+topicProbabilities <- as.data.frame(ldaOut@gamma)
+col.sum=apply(topicProbabilities,2,FUN=sum) # 1 - rows sum, 2- columns sum
+col.sum<-as.matrix(col.sum)
+sum.TP=col.sum/sum(col.sum)
+
+#write.csv(sum.TP,file=paste("Game_TopicProp.csv"))
+game_topic_prop <- read.csv("Game_TopicProp.csv",
+header = TRUE,
+sep = ",",
+strip.white = TRUE,
+comment.char = "#"
+)
+kable(game_topic_prop, caption = "Topic Proportion") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+Comment Assignment to Topic
+
+```{r}
+ldaOut.topics <- as.matrix(topics(ldaOut))
+gamma <- ldaOut@gamma # documents × topics
+# For each document: probability of its most-likely topic
+MostLikelyTopicProb <- sapply(1:nrow(gamma), function(i) {
+topic <- ldaOut.topics[i]
+gamma[i, topic]
+})
+
+Comment<-seq(1, NN, by=1)
+wf=NULL
+for (i in 1:NN){
+w=data.frame(Comment=Comment[i], Topics=ldaOut.topics[i], document=as.character(docs_game[[i]]), MostLikelyTopicProbability = MostLikelyTopicProb[i])
+wf=rbind(wf,w)
+}
+
+kable(wf, caption = "Comment Assignment to Topic") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width=FALSE)
+```
+
+```{r, echo=FALSE}
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/GameTopic1.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/GameTopic2.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/GameTopic3.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/GameTopic4.png")
+knitr::include_graphics("C:/Users/ojejq9/OpinionMiningProject/GameTopic5.png")
+```
+
+Building Corpora for each topic
+
+```{r}
+# Loop through all topics
+for (t in 1:k) {
+#___________Building Sub-Corpus of Topic t___________________
+topic_t <- wf[wf[2] == t,]
+# number of comments with Topic t
+kk_t <- nrow(topic_t)
+# number of All comments in Corpus
+kk <- nrow(dtmr_game2)
+list_t <- c()
+i = 1
+while(i <= kk) {
+if (wf[i,2] == t) {
+list_t <- c(list_t, i)}
+i = i + 1
+}
+wf_t = NULL
+for (i in 1:kk) {
+for (j in 1:kk_t) {
+if (i == list_t[j]){
+c <- data.frame(
+comments = as.character(wf[list_t[j], 1]),
+document = as.character(docs_game[[i]]),
+MostLikelyTopicProbability = MostLikelyTopicProb[list_t[j]]
+)
+wf_t = rbind(wf_t, c)
+}
+}
+}
+#___________Corpus Creating_________________________________________
+Topic_docs <- Corpus(VectorSource(as.character(wf_t$document)))
+mycorpus_dataframe <- data.frame(
+comments = wf_t$comments,
+text = wf_t$document,
+MostLikelyTopicProbability = wf_t$MostLikelyTopicProbability,
+stringsAsFactors = FALSE
+)
+# Save File with documents for Topic t
+
+#write.csv(mycorpus_dataframe, paste0("game_Topic_", t, "_docs.csv"), row.names = FALSE)
+# Document-term matrix
+dtm_topic <- DocumentTermMatrix(Topic_docs)
+freqr <- colSums(as.matrix(dtm_topic))
+freq <- sort(freqr, decreasing = TRUE)
+wf2 <- data.frame(word = names(freq), freq = freq)
+# wordcloud
+set.seed(142)
+#dark2 <- brewer.pal(6, "Dark2")
+#png(paste0("gamewordcloud_topic_", t, ".png"), width=1200, height=1200)
+#wordcloud(names(freq), freq, max.words=100, rot.per=0.2, colors=dark2)
+#dev.off()
+}
+```
+
+## Sentiment Analysis using Twitter Package
+
+Word classification files (<https://drive.google.com/open?id=1NVnThfr8ia-fLTvR2M0qkEpeVdYSRqGd>)
+
+```{r}
+neg=scan("negative-words.txt", what="character", comment.char=";" )
+pos=scan("positive-words.txt", what="character", comment.char=";" )
+```
+
+Initializing the score function
+
+```{r}
+score.sentiment <- function(docs, pos.words, neg.words) {
+ scores <- sapply(docs, function(doc) {
+ words <- unlist(str_split(doc, "\\s+"))
+ pos.matches <- !is.na(match(words, pos.words))
+ neg.matches <- !is.na(match(words, neg.words))
+ (sum(pos.matches) - sum(neg.matches))/length(words)*20  #normalized
+ })
+ data.frame(score = scores,
+ text = docs,
+ stringsAsFactors = FALSE)
+}
+
+```
+
+The score calculation needed to be normalized because of the difference in comment lengths. It has been multiplied by 20 for presentation reasons.
+
+### Book
+
+```{r}
+Data<-read.csv("Book_Topic_1_docs.csv",
+ header = TRUE,
+ sep = ",",
+ strip.white = TRUE,
+ comment.char = "#"
+)
+head(Data)
+#convert into DataFrame format
+MyData = as.data.frame.matrix(Data)
+#Take column with Comments
+MyData_1 <- MyData [,2] # 2 is the column with Comment text in Topic_1_docs.csv
+docs_1<-VCorpus(x = VectorSource(MyData_1),
+ readerControl = list(reader=readPlain,
+ language="en"))
+docs_1
+```
+
+```{r}
+result=c()
+m1=c()
+for (j in seq(docs_1)) {
+ docs_s=as.character(docs_1[[j]])
+ print(docs_s)
+ result = score.sentiment(docs_s, pos, neg)
+ newRow1 <- data.frame(Doc=j,Score = result$score, Documents = result$text)
+ m1<- rbind(m1,newRow1)
+}
+m1[1:3,]
+```
+
+```{r}
+summary(m1$Score)
+```
+
+```{r}
+m1$SentimentClass <- ifelse(
+ m1$Score >= 1, "Positive",
+ ifelse(m1$Score >= 0, "Neutral", "Negative")
+)
+# --- Counts per class ---
+n_pos <- sum(m1$SentimentClass == "Positive")
+n_neu <- sum(m1$SentimentClass == "Neutral")
+n_neg <- sum(m1$SentimentClass == "Negative")
+# --- Means per class (with NA if no docs in that  class) ---
+mean_pos <- if (n_pos > 0) mean(m1$Score[m1$SentimentClass == "Positive"]) else NA
+mean_neu <- if (n_neu > 0) mean(m1$Score[m1$SentimentClass == "Neutral"]) else NA
+mean_neg <- if (n_neg > 0) mean(m1$Score[m1$SentimentClass == "Negative"]) else NA
+# --- Summary row for this topic ---
+summary_row <- data.frame(
+ Topic = 1,
+ N_Documents = nrow(m1),
+ Mean_Score_All = mean(m1$Score),
+ N_Positive = n_pos,
+ N_Neutral = n_neu,
+ N_Negative = n_neg,
+ Mean_Positive_Score = mean_pos,
+ Mean_Neutral_Score = mean_neu,
+ Mean_Negative_Score = mean_neg
+)
+summary_row
+# --- Save summary across topics ---
+#write.csv(summary_row,
+#"Sentiment_Summary_1_Topic.csv",
+#row.names = FALSE)
+```
+
+Loop for all topics
+
+```{r}
+K <- 6
+K
+sentiment_summary_book <- data.frame()
+for (t in 1:K) { #loop beginning
+ file_name <- paste0("Book_Topic_", t, "_docs.csv")
+
+ if (!file.exists(file_name)) {
+ warning("Missing file: ", file_name)
+ next
+ }
+
+ Data_t <- read.csv(file_name, stringsAsFactors = FALSE)
+ MyText <- as.data.frame.matrix(Data_t)[, 2] # 2 is the column with Comment text in Topic_1_docs.csv
+
+ docs_t <- VCorpus(VectorSource(MyText))
+
+ m_t <- data.frame()
+ for (j in seq(docs_t)) {
+ txt <- as.character(docs_t[[j]])
+ res <- score.sentiment(txt, pos, neg) # <-- uses fixed function
+ m_t <- rbind(m_t,
+ data.frame(Topic = t,
+ Doc = j,
+ Score = res$score,
+ Document = res$text))
+ }
+ # Sentiment class
+ m_t$SentimentClass <- ifelse(
+ m_t$Score >= 1, "Positive",
+ ifelse(m_t$Score >= 0, "Neutral", "Negative")
+ )
+ # Counts
+ n_pos <- sum(m_t$SentimentClass == "Positive")
+ n_neu <- sum(m_t$SentimentClass == "Neutral")
+ n_neg <- sum(m_t$SentimentClass == "Negative")
+
+ # Means (with NA if no docs in class)
+ mean_pos <- if (n_pos > 0) mean(m_t$Score[m_t$SentimentClass == "Positive"]) else NA
+ mean_neu <- if (n_neu > 0) mean(m_t$Score[m_t$SentimentClass == "Neutral"]) else NA
+ mean_neg <- if (n_neg > 0) mean(m_t$Score[m_t$SentimentClass == "Negative"]) else NA
+ 
+ #Standard deviations
+ sd_all <- sd(m_t$Score)
+  sd_pos <- if (n_pos > 1) sd(m_t$Score[m_t$SentimentClass == "Positive"]) else NA
+  sd_neu <- if (n_neu > 1) sd(m_t$Score[m_t$SentimentClass == "Neutral"]) else NA
+  sd_neg <- if (n_neg > 1) sd(m_t$Score[m_t$SentimentClass == "Negative"]) else NA
+
+ summary_row <- data.frame(
+   Topic = t,
+   N_Documents = nrow(m_t),
+   
+   Mean_Score_All = mean(m_t$Score),
+   SD_Score_All = sd_all,
+   
+   N_Positive = n_pos,
+   Mean_Positive_Score = mean_pos,
+   SD_Positive_Score = sd_pos,
+   
+   N_Neutral = n_neu,
+   Mean_Neutral_Score = mean_neu,
+   SD_Neutral_Score = sd_neu,
+   
+   N_Negative = n_neg,
+   Mean_Negative_Score = mean_neg,
+   SD_Negative_Score = sd_neg
+ )
+
+ sentiment_summary_book <- rbind(sentiment_summary_book, summary_row)
+ write.csv(m_t,
+ paste0("Book_topic_", t, "_sentiment_lexicon.csv"),
+ row.names = FALSE)
+} #loop end
+write.csv(sentiment_summary_book,
+ "Sentiment_Summary_Book.csv",
+ row.names = FALSE)
+```
+
+```{r}
+sentiment_summary_book
+```
+
+All of the topics have positive sentiment score, with topic 3 being close to neutral mean score. topic 4 has a very polarizing opinions, with its positive average score being over 3 and negative average over 5.
+
++---------------+-------------------------------------------------------------------------------------------------------------------------------+
+| Topic         | Opinion                                                                                                                       |
++---------------+-------------------------------------------------------------------------------------------------------------------------------+
+| 1             | Highest, positive mean score, strong majority of positive opinions, many neutral opinions (20%), slightly polarized opinions  |
++---------------+-------------------------------------------------------------------------------------------------------------------------------+
+| 2             | Positive mean score, slightly polarized opinions                                                                              |
++---------------+-------------------------------------------------------------------------------------------------------------------------------+
+| 3             | Neutral/positive topic, positive/negative opinions are 3/1 with strong negative opinions (-3.2)                               |
++---------------+-------------------------------------------------------------------------------------------------------------------------------+
+| 4             | Slightly positive topic, incredibly polarized with positive opinions averaging over 3 and negative opinions averaging over -5 |
++---------------+-------------------------------------------------------------------------------------------------------------------------------+
+| 5             | Positive topic, positive/negative opinions 5/1                                                                                |
++---------------+-------------------------------------------------------------------------------------------------------------------------------+
+| 6             | Slightly positive topic, positive/negative opinions 6/1, incredibly strong negative opinions of average score over -4         |
++---------------+-------------------------------------------------------------------------------------------------------------------------------+
+
+### Audiobook
+
+```{r}
+K <- 5 
+K
+sentiment_summary_audio <- data.frame()
+for (t in 1:K) { #loop beginning
+ cat("\nProcessing SENTIMENT for Topic", t, "\n")
+ file_name <- paste0("Audio_Topic_", t, "_docs.csv")
+
+ if (!file.exists(file_name)) {
+ warning("Missing file: ", file_name)
+ next
+ }
+
+ Data_t <- read.csv(file_name, stringsAsFactors = FALSE)
+ MyText <- as.data.frame.matrix(Data_t)[, 2] # 2 is the column with Comment text in Topic_1_docs.csv
+
+ docs_t <- VCorpus(VectorSource(MyText))
+
+ m_t <- data.frame()
+ for (j in seq(docs_t)) {
+ txt <- as.character(docs_t[[j]])
+ res <- score.sentiment(txt, pos, neg) # <-- uses fixed function
+ m_t <- rbind(m_t,
+ data.frame(Topic = t,
+ Doc = j,
+ Score = res$score,
+ Document = res$text))
+ }
+ # Sentiment class
+ m_t$SentimentClass <- ifelse(
+ m_t$Score >= 1, "Positive",
+ ifelse(m_t$Score >= 0, "Neutral", "Negative")
+ )
+ # Counts
+ n_pos <- sum(m_t$SentimentClass == "Positive")
+ n_neu <- sum(m_t$SentimentClass == "Neutral")
+ n_neg <- sum(m_t$SentimentClass == "Negative")
+
+ # Means (with NA if no docs in class)
+ mean_pos <- if (n_pos > 0) mean(m_t$Score[m_t$SentimentClass == "Positive"]) else NA
+ mean_neu <- if (n_neu > 0) mean(m_t$Score[m_t$SentimentClass == "Neutral"]) else NA
+ mean_neg <- if (n_neg > 0) mean(m_t$Score[m_t$SentimentClass == "Negative"]) else NA
+ #Standard deviations
+ sd_all <- sd(m_t$Score)
+  sd_pos <- if (n_pos > 1) sd(m_t$Score[m_t$SentimentClass == "Positive"]) else NA
+  sd_neu <- if (n_neu > 1) sd(m_t$Score[m_t$SentimentClass == "Neutral"]) else NA
+  sd_neg <- if (n_neg > 1) sd(m_t$Score[m_t$SentimentClass == "Negative"]) else NA
+
+ summary_row <- data.frame(
+   Topic = t,
+   N_Documents = nrow(m_t),
+   
+   Mean_Score_All = mean(m_t$Score),
+   SD_Score_All = sd_all,
+   
+   N_Positive = n_pos,
+   Mean_Positive_Score = mean_pos,
+   SD_Positive_Score = sd_pos,
+   
+   N_Neutral = n_neu,
+   Mean_Neutral_Score = mean_neu,
+   SD_Neutral_Score = sd_neu,
+   
+   N_Negative = n_neg,
+   Mean_Negative_Score = mean_neg,
+   SD_Negative_Score = sd_neg
+ )
+
+ sentiment_summary_audio <- rbind(sentiment_summary_audio, summary_row)
+
+ write.csv(m_t,
+ paste0("Audio_topic_", t, "_sentiment_lexicon.csv"),
+ row.names = FALSE)
+} #loop end
+write.csv(sentiment_summary_audio,
+ "Sentiment_Summary_Audio.csv",
+ row.names = FALSE)
+```
+
+```{r}
+sentiment_summary_audio
+```
+
+All of the topics are strongly positive, with topics 1, 2, 4 even bypassing the 2 mean score. 80-100% of opinions on each topic are positive, and with mean positive score being incredibly high, bypassing 2.5 in all topics apart from 5, we can see that each topic is met with strong satisfaction. at the same time we can see that negative opinions are strong in regards to topic 1 and 5, collecting the mean negative score of over -3.5
+
++---------------+------------------------------------------------------------------------------------------------------+
+| Topic         | Opinion                                                                                              |
++---------------+------------------------------------------------------------------------------------------------------+
+| 1             | Positive topic with strongly polarizing opinions (2.6 to -2.8)                                       |
++---------------+------------------------------------------------------------------------------------------------------+
+| 2             | Most positive topic, mean score of over 2.4, 6% of negative opinions with low negative score of -1.4 |
++---------------+------------------------------------------------------------------------------------------------------+
+| 3             | Positive topic, many neutral opinions                                                                |
++---------------+------------------------------------------------------------------------------------------------------+
+| 4             | Very positive topic, strong positive opinions score                                                  |
++---------------+------------------------------------------------------------------------------------------------------+
+| 5             | Lowest, still positive opinion, positive/negative opinions 11/1, strongly polarized                  |
++---------------+------------------------------------------------------------------------------------------------------+
+
+### Movie Series
+
+```{r}
+K <- 5 
+K
+sentiment_summary_movie <- data.frame()
+for (t in 1:K) { #loop beginning
+ file_name <- paste0("Series_Topic_", t, "_docs.csv")
+
+ if (!file.exists(file_name)) {
+   warning("Missing file: ", file_name)
+   next
+ }
+
+ Data_t <- read.csv(file_name, stringsAsFactors = FALSE)
+ MyText <- as.data.frame.matrix(Data_t)[, 2] # 2 is the column with Comment text in Topic_1_docs.csv
+
+ docs_t <- VCorpus(VectorSource(MyText))
+
+ m_t <- data.frame()
+ for (j in seq(docs_t)) {
+   txt <- as.character(docs_t[[j]])
+   res <- score.sentiment(txt, pos, neg) # <-- uses fixed function
+   m_t <- rbind(m_t,
+   data.frame(Topic = t,
+   Doc = j,
+   Score = res$score,
+   Document = res$text))
+ }
+ # Sentiment class
+ m_t$SentimentClass <- ifelse(
+   m_t$Score >= 1, "Positive",
+   ifelse(m_t$Score >= 0, "Neutral", "Negative")
+ )
+ # Counts
+ n_pos <- sum(m_t$SentimentClass == "Positive")
+ n_neu <- sum(m_t$SentimentClass == "Neutral")
+ n_neg <- sum(m_t$SentimentClass == "Negative")
+
+ # Means (with NA if no docs in class)
+ mean_pos <- if (n_pos > 0) mean(m_t$Score[m_t$SentimentClass == "Positive"]) else NA
+ mean_neu <- if (n_neu > 0) mean(m_t$Score[m_t$SentimentClass == "Neutral"]) else NA
+ mean_neg <- if (n_neg > 0) mean(m_t$Score[m_t$SentimentClass == "Negative"]) else NA
+ 
+ #Standard deviations
+ sd_all <- sd(m_t$Score)
+  sd_pos <- if (n_pos > 1) sd(m_t$Score[m_t$SentimentClass == "Positive"]) else NA
+  sd_neu <- if (n_neu > 1) sd(m_t$Score[m_t$SentimentClass == "Neutral"]) else NA
+  sd_neg <- if (n_neg > 1) sd(m_t$Score[m_t$SentimentClass == "Negative"]) else NA
+
+ summary_row <- data.frame(
+   Topic = t,
+   N_Documents = nrow(m_t),
+   
+   Mean_Score_All = mean(m_t$Score),
+   SD_Score_All = sd_all,
+   
+   N_Positive = n_pos,
+   Mean_Positive_Score = mean_pos,
+   SD_Positive_Score = sd_pos,
+   
+   N_Neutral = n_neu,
+   Mean_Neutral_Score = mean_neu,
+   SD_Neutral_Score = sd_neu,
+   
+   N_Negative = n_neg,
+   Mean_Negative_Score = mean_neg,
+   SD_Negative_Score = sd_neg
+ )
+ 
+ sentiment_summary_movie <- rbind(sentiment_summary_movie, summary_row)
+
+ write.csv(m_t,
+ paste0("Series_topic_", t, "_sentiment_lexicon.csv"),
+ row.names = FALSE)
+} #loop end
+write.csv(sentiment_summary_movie,
+ "Sentiment_Summary_Series.csv",
+ row.names = FALSE)
+```
+
+```{r}
+sentiment_summary_movie
+```
+
+All of the topics have neutral mean score, with little variation. The scores are incredibly low because of the reviews being short. It is a element of the "steam.com" site reviews.
+
++----------------+-----------------------------------------------------------------------------------------------------------+
+| Topic          | Opinion                                                                                                   |
++----------------+-----------------------------------------------------------------------------------------------------------+
+| 1              | Slightly negative topic, with almost equal positive to negative reviews ratio                             |
++----------------+-----------------------------------------------------------------------------------------------------------+
+| 2              | Neutral topic, strongly polarizing, with positive mean score of over 3.2 and little more positive reviews |
++----------------+-----------------------------------------------------------------------------------------------------------+
+| 3              | Most positive, still neutral, topic, dominance of positive reviews                                        |
++----------------+-----------------------------------------------------------------------------------------------------------+
+| 4              | Neutral topic, dominance of positive reviews 2/1                                                          |
++----------------+-----------------------------------------------------------------------------------------------------------+
+| 5              | Neutral topic                                                                                             |
++----------------+-----------------------------------------------------------------------------------------------------------+
+
+### Game
+
+```{r}
+K <- 5 
+K
+sentiment_summary_game <- data.frame()
+for (t in 1:K) { #loop beginning
+ file_name <- paste0("game_Topic_", t, "_docs.csv")
+
+ if (!file.exists(file_name)) {
+   warning("Missing file: ", file_name)
+   next
+ }
+
+ Data_t <- read.csv(file_name, stringsAsFactors = FALSE)
+ MyText <- as.data.frame.matrix(Data_t)[, 2] # 2 is the column with Comment text in Topic_1_docs.csv
+
+ docs_t <- VCorpus(VectorSource(MyText))
+
+ m_t <- data.frame()
+ for (j in seq(docs_t)) {
+   txt <- as.character(docs_t[[j]])
+   res <- score.sentiment(txt, pos, neg) # <-- uses fixed function
+   m_t <- rbind(m_t,
+   data.frame(Topic = t,
+   Doc = j,
+   Score = res$score,
+   Document = res$text))
+ }
+ # Sentiment class
+ m_t$SentimentClass <- ifelse(
+   m_t$Score >= 1, "Positive",
+   ifelse(m_t$Score >= 0, "Neutral", "Negative")
+ )
+ # Counts
+ n_pos <- sum(m_t$SentimentClass == "Positive")
+ n_neu <- sum(m_t$SentimentClass == "Neutral")
+ n_neg <- sum(m_t$SentimentClass == "Negative")
+
+ # Means (with NA if no docs in class)
+ mean_pos <- if (n_pos > 0) mean(m_t$Score[m_t$SentimentClass == "Positive"]) else NA
+ mean_neu <- if (n_neu > 0) mean(m_t$Score[m_t$SentimentClass == "Neutral"]) else NA
+ mean_neg <- if (n_neg > 0) mean(m_t$Score[m_t$SentimentClass == "Negative"]) else NA
+ #Standard deviations
+ sd_all <- sd(m_t$Score)
+  sd_pos <- if (n_pos > 1) sd(m_t$Score[m_t$SentimentClass == "Positive"]) else NA
+  sd_neu <- if (n_neu > 1) sd(m_t$Score[m_t$SentimentClass == "Neutral"]) else NA
+  sd_neg <- if (n_neg > 1) sd(m_t$Score[m_t$SentimentClass == "Negative"]) else NA
+
+ summary_row <- data.frame(
+   Topic = t,
+   N_Documents = nrow(m_t),
+   
+   Mean_Score_All = mean(m_t$Score),
+   SD_Score_All = sd_all,
+   
+   N_Positive = n_pos,
+   Mean_Positive_Score = mean_pos,
+   SD_Positive_Score = sd_pos,
+   
+   N_Neutral = n_neu,
+   Mean_Neutral_Score = mean_neu,
+   SD_Neutral_Score = sd_neu,
+   
+   N_Negative = n_neg,
+   Mean_Negative_Score = mean_neg,
+   SD_Negative_Score = sd_neg
+ )
+ sentiment_summary_game <- rbind(sentiment_summary_game, summary_row)
+
+ write.csv(m_t,
+ paste0("Game_topic_", t, "_sentiment_lexicon.csv"),
+ row.names = FALSE)
+} #loop end
+write.csv(sentiment_summary_game,
+ "Sentiment_Summary_Game.csv",
+ row.names = FALSE)
+```
+
+```{r}
+sentiment_summary_game
+```
+
+All of the topics have similar, neutral, mean score, with not much polarization between topics.
+
++-------------+------------------------------------------------------------------------+
+| Topic       | Opinion                                                                |
++-------------+------------------------------------------------------------------------+
+| 1           | Most positive topic, polarizing opinions, with strong negative reviews |
++-------------+------------------------------------------------------------------------+
+| 2           | Positive topic, with negative opinions average reaching -3.5           |
++-------------+------------------------------------------------------------------------+
+| 3           | Positive topic, strong negative reviews                                |
++-------------+------------------------------------------------------------------------+
+| 4           | Positive topic, Incredibly polarizing                                  |
++-------------+------------------------------------------------------------------------+
+| 5           | Positive topic, no strong opinions from both sides                     |
++-------------+------------------------------------------------------------------------+
+
+## Statistical analysis of Topical structure
+
+Common topics across different mediums:
+
+### World-building and lore
+
++-------------------------+-----------------------------------------+
+|                         | Topic proportion in medium, topic title |
++-------------------------+-----------------------------------------+
+| Medium                  | Book                                    |
++-------------------------+-----------------------------------------+
+| World-building and lore | 0.16                                    |
+|                         |                                         |
+|                         | World-building and lore                 |
++-------------------------+-----------------------------------------+
+
+This topic is prominent in every medium, with equal proportions in each.
+
+### Story adaptations
+
+Mentions of different adaptations of "Witcher" and comparisons to given medium.
+
++-------------------+-----------------------------------------+
+|                   | Topic proportion in medium, topic title |
++-------------------+-----------------------------------------+
+| Medium            | Book                                    |
++-------------------+-----------------------------------------+
+| Story adaptations | 0.17                                    |
+|                   |                                         |
+|                   | Story adaptations                       |
++-------------------+-----------------------------------------+
+
+This topic is prominent in every medium apart from the video game, in each of equal proportions.
+
+### Medium quality
+
++----------------+------------------------------------------------------+
+|                | Topic proportion in medium, topic title              |
++----------------+------------------------------------------------------+
+| Medium         | Book                                                 |
++----------------+------------------------------------------------------+
+| Medium quality | 0.33                                                 |
+|                |                                                      |
+|                | Book edition and physical quality, Used book quality |
++----------------+------------------------------------------------------+
+
+The medium quality is heavily represented in video game reviews, and overrepresented in the book reviews, represented in the other mediums as well.
+
+### Medium main director
+
++----------------------+-----------------------------------------+
+|                      | Topic proportion in medium, topic title |
++----------------------+-----------------------------------------+
+| Medium               | Book                                    |
++----------------------+-----------------------------------------+
+| Medium main director | 0.17                                    |
+|                      |                                         |
+|                      | Author                                  |
++----------------------+-----------------------------------------+
+
+Talks about the main person responsible for the "Witcher" adaptation are overrepresented in the TV series, and not important in the video game.
+
+## Statistical analysis of Sentiment structure
+
+Common topics across different mediums:
+
+### World-building and lore
+
+```{r}
+bookfilter <- sentiment_summary_book %>% filter(Topic == 3) #World-building and lore
+bookfilter <- bookfilter %>% mutate(Source = "Book")
+audiofilter <- sentiment_summary_audio %>% filter(Topic == 1) #World-building and lore
+audiofilter <- audiofilter %>% mutate(Source = "Audiobook")
+moviefilter <- sentiment_summary_movie %>% filter(Topic == 1) #World-building and lore
+moviefilter <- moviefilter %>% mutate(Source = "Movie")
+gamefilter <- sentiment_summary_game %>% filter(Topic == 3) #World-building and lore
+gamefilter <- gamefilter %>% mutate(Source = "Video Game")
+worldbuildingDF <- rbind(bookfilter,audiofilter, moviefilter, gamefilter)
+worldbuildingDF
+boxplot(Mean_Score_All ~ Source, data = worldbuildingDF,
+        main = "World-building and lore", xlab = "Source", ylab = "Mean Score")
+```
+
+Even though all of the mediums present the same world, same characters and stories in the same style we can see significant differences in the attitude towards it. The highest rated world-building score is given to the video game, with audiobook following shortly behind. Both have strongly positive scores. The book has a positive score, yet a strong standard deviation from the score, presenting polarizing opinions. In the TV series, the score is negative.
+
+We can see that in regards to worldbuilding, the video game and audiobook atmosphere did the best work, and the TV series should be heavily improved.
+
+### Story adaptations
+
+Mentions of different adaptations of "Witcher" and comparisons to given medium.
+
+```{r}
+bookfilter <- sentiment_summary_book %>% filter(Topic == 4) #Story adaptations 
+bookfilter <- bookfilter %>% mutate(Source = "Book")
+audiofilter <- sentiment_summary_audio %>% filter(Topic == 4) #Story adaptations 
+audiofilter <- audiofilter %>% mutate(Source = "Audiobook")
+moviefilter <- sentiment_summary_movie %>% filter(Topic == 4) #Story adaptations
+moviefilter <- moviefilter %>% mutate(Source = "Movie")
+  
+storyAdaptationsDF <- rbind(bookfilter,audiofilter, moviefilter)
+boxplot(Mean_Score_All ~ Source, data = storyAdaptationsDF,
+        main = "Story adaptations", xlab = "Source", ylab = "Mean Score")
+```
+
+In comparisons to other mediums/sources the audiobook falls the best, with strong positive score and acceptable deviations. The book received positive score and an incredibly strong standard deviation presenting very polarizing, strong opinions. TV series comes with a neutral score.
+
+### Medium quality
+
+```{r}
+bookfilter <- sentiment_summary_book %>% filter(Topic == 1) #Book edition and physical quality
+bookfilter <- bookfilter %>% mutate(Source = "Book")
+bookfilter2 <- sentiment_summary_book %>% filter(Topic == 5) #Used book quality
+bookfilter2 <- bookfilter2 %>% mutate(Source = "Book")
+audiofilter <- sentiment_summary_audio %>% filter(Topic == 2) #Audio quality
+audiofilter <- audiofilter %>% mutate(Source = "Audiobook")
+moviefilter <- sentiment_summary_movie %>% filter(Topic == 2) #Decay of show with next seasons
+moviefilter <- moviefilter %>% mutate(Source = "Movie")
+gamefilter <- sentiment_summary_game %>% filter(Topic == 1) #Gameplay experience
+gamefilter <- gamefilter %>% mutate(Source = "Video Game")
+gamefilter2 <- sentiment_summary_game %>% filter(Topic == 2) #Game of the year/best game recommendations
+gamefilter2 <- gamefilter2 %>% mutate(Source = "Video Game")
+gamefilter3 <- sentiment_summary_game %>% filter(Topic == 4) #Recommendations/ combat system
+gamefilter3 <- gamefilter3 %>% mutate(Source = "Video Game")
+
+
+mediumQualityDF <- rbind(bookfilter, bookfilter2, audiofilter, moviefilter, gamefilter, gamefilter2, gamefilter3)
+mediumQualityDF
+boxplot(Mean_Score_All ~ Source, data = mediumQualityDF,
+        main = "Medium quality", xlab = "Source", ylab = "Mean Score")
+```
+
+The best score, strongly positive, for the quality of the medium goes to the video game, presenting a well done product. Audiobook follows shortly after with strong positive score and the book goes third two scores for quality of the printed copy, both positive. The TV series has a neutral score.
+
+### Medium main director
+
+```{r}
+bookfilter <- sentiment_summary_book %>% filter(Topic == 6) #Author
+bookfilter <- bookfilter %>% mutate(Source = "Book")
+audiofilter <- sentiment_summary_audio %>% filter(Topic == 5) #Narrator and voice actor
+audiofilter <- audiofilter %>% mutate(Source = "Audiobook")
+moviefilter <- sentiment_summary_movie %>% filter(Topic == 3) #Attitude towards show/main writer
+moviefilter <- moviefilter %>% mutate(Source = "Movie")
+moviefilter1 <- sentiment_summary_game %>% filter(Topic == 5) #Cast and writers
+moviefilter1 <- moviefilter1 %>% mutate(Source = "Movie")
+mediumMainDirectorDF <- rbind(bookfilter,audiofilter, moviefilter, moviefilter1)
+mediumMainDirectorDF
+boxplot(Mean_Score_All ~ Source, data = mediumMainDirectorDF,
+        main = "Medium main director", xlab = "Source", ylab = "Mean Score")
+```
+
+All of the scores are similar, with movie having 2 topics averaging out to 2 and matching the others.
+
+## Core issues
+
+### World-building and lore
+
+World-building and the story is mentioned in every medium, but received very differently. While in audiobook, video game and book the reviews are positive, the TV Series reviews are negative. With almost 50% of reviews being negative we can see the problems with the way the story is presented.
+
+### Story adaptations
+
+In comparison to other versions of the "Witcher" story, the TV Series comes out worst, although with a neutral score. This is not our main element of focus.
+
+### Medium quality
+
+Medium quality is discussed strongest in the video game reviews. It is given the positive score, thus not giving us any reason to worry. Our focus should be focused on the TV Series, where the score came out barely neutral and mean negative score is low, -2.3.
+
+### Medium main director
+
+Once again the worst score belongs to the TV Series. While being often discussed, 40% of comments, the average score is neutral. We can also see that in the topic of main writer negative reviews are almost 25%.
